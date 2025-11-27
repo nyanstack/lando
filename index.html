@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kaboom Platformer Demo</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, sans-serif;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: #111;
+        gap: 1.5rem;
+      }
+
+      #ui {
+        text-align: center;
+        color: #fafafa;
+      }
+
+      canvas {
+        border: 2px solid #444;
+        border-radius: 0.5rem;
+        image-rendering: pixelated;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="ui">
+      <h1>Simple Kaboom Platformer</h1>
+      <p>Move with the arrow keys or A/D. Press space or W to jump.</p>
+    </div>
+    <canvas id="game" width="720" height="405"></canvas>
+
+    <script type="module">
+      import kaboom from "https://unpkg.com/kaboom/dist/kaboom.mjs";
+
+      const k = kaboom({
+        canvas: document.querySelector("#game"),
+        background: [17, 17, 17],
+      });
+
+      const MOVE_SPEED = 240;
+      const JUMP_FORCE = 680;
+
+      k.setGravity(1800);
+
+      const makePlatform = (x, y, w) =>
+        k.add([
+          k.pos(x, y),
+          k.rect(w, 32),
+          k.area(),
+          k.body({ isStatic: true }),
+          k.color(20, 180, 200),
+        ]);
+
+      k.add([
+        k.text("Reach the top!"),
+        k.pos(16, 16),
+        k.fixed(),
+        k.color(255, 255, 255),
+      ]);
+
+      const player = k.add([
+        k.pos(80, 0),
+        k.rect(32, 32),
+        k.area(),
+        k.body(),
+        k.color(255, 180, 40),
+      ]);
+
+      const enemy = k.add([
+        k.pos(200, 348),
+        k.rect(32, 32),
+        k.area(),
+        k.body(),
+        k.color(139, 69, 19),
+      ]);
+
+      makePlatform(0, 380, 720);
+      makePlatform(60, 260, 140);
+      makePlatform(260, 220, 120);
+      makePlatform(460, 180, 160);
+      makePlatform(320, 320, 100);
+      makePlatform(520, 320, 140);
+
+      k.onKeyDown("left", () => player.move(-MOVE_SPEED, 0));
+      k.onKeyDown("a", () => player.move(-MOVE_SPEED, 0));
+
+      k.onKeyDown("right", () => player.move(MOVE_SPEED, 0));
+      k.onKeyDown("d", () => player.move(MOVE_SPEED, 0));
+
+      const tryJump = () => {
+        if (player.isGrounded()) {
+          player.jump(JUMP_FORCE);
+        }
+      };
+
+      k.onKeyPress("space", tryJump);
+      k.onKeyPress("up", tryJump);
+      k.onKeyPress("w", tryJump);
+    </script>
+  </body>
+</html>
+
