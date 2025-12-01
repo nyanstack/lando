@@ -12,13 +12,18 @@
 
       body {
         margin: 0;
+        padding: 5rem;
         min-height: 100vh;
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        background: #111;
+        background:
+        linear-gradient(gray, gray) padding-box,
+      #111 border-box;
         gap: 1.5rem;
+        border: 3px solid #fff;
+        box-sizing: border-box;
       }
 
       #ui {
@@ -27,7 +32,8 @@
       }
 
       canvas {
-        border: 2px solid #444;
+        border: 2px solid #fff;
+        box-shadow: 0 0 0 4px #222;
         border-radius: 0.5rem;
         image-rendering: pixelated;
       }
@@ -50,8 +56,78 @@
 
       const MOVE_SPEED = 240;
       const JUMP_FORCE = 680;
+      const WORLD_WIDTH = 10000;
+      const WORLD_FLOOR_Y = 360;
+      const PLAYER_SIZE = 32;
+      const CASTLE_SIZE = PLAYER_SIZE * 4;
+      const CASTLE_COLOR = [154, 205, 50];
+      const CASTLE_MARGIN = 80;
+      const PLAYER_PLATFORM = { x: 60, y: 260, w: 140, h: 32 };
+      const FALL_DEATH_Y = WORLD_FLOOR_Y + 220;
+      const ENEMY_SPEED = 100;
+      const PROJECTILE_SPEED = 420;
+      const SHOOT_COOLDOWN = 1;
+      const PINK_HEALTH = 5;
+      const PINK_BROWN_SPAWN_INTERVAL = 10;
+      const randomDirection = () => (Math.random() > 0.5 ? 1 : -1);
+      const randomInterval = () => 1 + Math.random() * 2;
+      const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+
+      let player;
+      const enemyBrowns = [];
+      const enemyPinks = [];
+      let isDead = false;
+      let stageCleared = false;
+      let deathText;
+      let restartText;
+      let stageClearText;
+      let playerFacing = 1;
+      let lastShotAt = -Infinity;
 
       k.setGravity(1800);
+
+      const platformLayout = [
+        { x: 0, y: WORLD_FLOOR_Y, w: WORLD_WIDTH },
+        { x: PLAYER_PLATFORM.x, y: PLAYER_PLATFORM.y, w: PLAYER_PLATFORM.w },
+        { x: 260, y: 220, w: 120 },
+        { x: 460, y: 180, w: 160 },
+        { x: 320, y: 320, w: 100 },
+        { x: 520, y: 320, w: 140 },
+        { x: 760, y: 280, w: 160 },
+        { x: 940, y: 230, w: 140 },
+        { x: 1150, y: 200, w: 120 },
+        { x: 1400, y: 260, w: 180 },
+        { x: 1680, y: 220, w: 140 },
+        { x: 1900, y: 260, w: 160 },
+        { x: 2100, y: 300, w: 140 },
+        { x: 2250, y: 250, w: 100 },
+        { x: 2500, y: 280, w: 160 },
+        { x: 2750, y: 230, w: 140 },
+        { x: 3000, y: 200, w: 180 },
+        { x: 3300, y: 240, w: 200 },
+        { x: 3600, y: 180, w: 160 },
+        { x: 3900, y: 220, w: 180 },
+        { x: 4200, y: 260, w: 140 },
+        { x: 4500, y: 210, w: 200 },
+        { x: 4800, y: 240, w: 180 },
+        { x: 5100, y: 200, w: 160 },
+        { x: 5400, y: 260, w: 190 },
+        { x: 5700, y: 220, w: 150 },
+        { x: 6000, y: 240, w: 210 },
+        { x: 6300, y: 280, w: 160 },
+        { x: 6600, y: 200, w: 180 },
+        { x: 6900, y: 260, w: 140 },
+        { x: 7200, y: 230, w: 170 },
+        { x: 7500, y: 200, w: 200 },
+        { x: 7800, y: 260, w: 160 },
+        { x: 8100, y: 220, w: 190 },
+        { x: 8400, y: 240, w: 170 },
+        { x: 8700, y: 205, w: 200 },
+        { x: 9000, y: 260, w: 180 },
+        { x: 9300, y: 210, w: 200 },
+        { x: 9600, y: 240, w: 160 },
+        { x: 9850, y: 220, w: 120 },
+      ];
 
       const makePlatform = (x, y, w) =>
         k.add([
@@ -60,45 +136,308 @@
           k.area(),
           k.body({ isStatic: true }),
           k.color(20, 180, 200),
+          "platform",
         ]);
 
-      k.add([
-        k.text("Reach the top!"),
-        k.pos(16, 16),
-        k.fixed(),
-        k.color(255, 255, 255),
-      ]);
+      const addCastle = () =>
+        k.add([
+          k.pos(
+            WORLD_WIDTH - CASTLE_SIZE - CASTLE_MARGIN,
+            WORLD_FLOOR_Y - CASTLE_SIZE
+          ),
+          k.rect(CASTLE_SIZE, CASTLE_SIZE),
+          k.area(),
+          k.body({ isStatic: true }),
+          k.color(...CASTLE_COLOR),
+          "castle",
+        ]);
 
-      const player = k.add([
-        k.pos(80, 0),
-        k.rect(32, 32),
-        k.area(),
-        k.body(),
-        k.color(255, 180, 40),
-      ]);
+      const showDeathScreen = () => {
+        if (isDead) return;
+        isDead = true;
+        deathText = k.add([
+          k.text("you diededed.", { size: 42 }),
+          k.pos(k.width() / 2 - 150, k.height() / 2 - 30),
+          k.fixed(),
+          k.color(255, 80, 80),
+        ]);
 
-      const enemy = k.add([
-        k.pos(200, 348),
-        k.rect(32, 32),
-        k.area(),
-        k.body(),
-        k.color(139, 69, 19),
-      ]);
+        restartText = k.add([
+          k.text("pless r to restart.", { size: 28 }),
+          k.pos(k.width() / 2 - 140, k.height() / 2 + 10),
+          k.fixed(),
+          k.color(240, 240, 240),
+        ]);
+      };
 
-      makePlatform(0, 380, 720);
-      makePlatform(60, 260, 140);
-      makePlatform(260, 220, 120);
-      makePlatform(460, 180, 160);
-      makePlatform(320, 320, 100);
-      makePlatform(520, 320, 140);
+      const removeFrom = (list, item) => {
+        const idx = list.indexOf(item);
+        if (idx !== -1) {
+          list.splice(idx, 1);
+        }
+      };
 
-      k.onKeyDown("left", () => player.move(-MOVE_SPEED, 0));
-      k.onKeyDown("a", () => player.move(-MOVE_SPEED, 0));
+      const spawnEnemyBrown = (
+        x = k.rand(32, WORLD_WIDTH - 32),
+        y = WORLD_FLOOR_Y - 40
+      ) => {
+        const enemy = k.add([
+          k.pos(x, y),
+          k.rect(32, 32),
+          k.area(),
+          k.body(),
+          k.color(139, 69, 19),
+          "enemyBrown",
+          {
+            direction: randomDirection(),
+            health: 1,
+            maxHealth: 1,
+            changeTimer: randomInterval(),
+          },
+        ]);
 
-      k.onKeyDown("right", () => player.move(MOVE_SPEED, 0));
-      k.onKeyDown("d", () => player.move(MOVE_SPEED, 0));
+        enemy.onUpdate(() => {
+          enemy.move(ENEMY_SPEED * enemy.direction, 0);
+          enemy.changeTimer -= k.dt();
+
+          if (enemy.changeTimer <= 0) {
+            enemy.direction = randomDirection();
+            enemy.changeTimer = randomInterval();
+          }
+
+          if (enemy.pos.x <= 0) {
+            enemy.direction = 1;
+            enemy.changeTimer = randomInterval();
+          }
+
+          if (enemy.pos.x >= WORLD_WIDTH - 32) {
+            enemy.direction = -1;
+            enemy.changeTimer = randomInterval();
+          }
+        });
+
+        enemy.onDestroy(() => removeFrom(enemyBrowns, enemy));
+        enemyBrowns.push(enemy);
+        return enemy;
+      };
+
+      const spawnEnemyPink = () => {
+        const avoidPlayerPlatform = (x, y) =>
+          x > PLAYER_PLATFORM.x - 32 &&
+          x < PLAYER_PLATFORM.x + PLAYER_PLATFORM.w + 32 &&
+          y > PLAYER_PLATFORM.y - 40 &&
+          y < PLAYER_PLATFORM.y + PLAYER_PLATFORM.h + 40;
+
+        let x;
+        let y;
+        do {
+          x = k.rand(32, WORLD_WIDTH - 64);
+          y = k.rand(120, WORLD_FLOOR_Y - 40);
+        } while (avoidPlayerPlatform(x, y));
+
+        const enemy = k.add([
+          k.pos(x, y),
+          k.rect(32, 32),
+          k.area(),
+          k.body(),
+          k.color(255, 120, 200),
+          "enemyPink",
+          {
+            direction: randomDirection(),
+            health: PINK_HEALTH,
+            maxHealth: PINK_HEALTH,
+            changeTimer: randomInterval(),
+            spawnTimer: PINK_BROWN_SPAWN_INTERVAL,
+          },
+        ]);
+
+        enemy.onUpdate(() => {
+          enemy.move(ENEMY_SPEED * 0.9 * enemy.direction, 0);
+          enemy.changeTimer -= k.dt();
+          enemy.spawnTimer -= k.dt();
+
+          if (enemy.changeTimer <= 0) {
+            enemy.direction = randomDirection();
+            enemy.changeTimer = randomInterval();
+          }
+
+          if (enemy.pos.x <= 0) {
+            enemy.direction = 1;
+            enemy.changeTimer = randomInterval();
+          }
+
+          if (enemy.pos.x >= WORLD_WIDTH - 32) {
+            enemy.direction = -1;
+            enemy.changeTimer = randomInterval();
+          }
+
+          if (enemy.spawnTimer <= 0) {
+            spawnEnemyBrown(enemy.pos.x, enemy.pos.y);
+            enemy.spawnTimer = PINK_BROWN_SPAWN_INTERVAL;
+          }
+        });
+
+        enemy.onDestroy(() => removeFrom(enemyPinks, enemy));
+        enemyPinks.push(enemy);
+        return enemy;
+      };
+
+      const startGame = () => {
+        isDead = false;
+        stageCleared = false;
+        deathText?.destroy();
+        restartText?.destroy();
+        stageClearText?.destroy();
+        deathText = null;
+        restartText = null;
+        stageClearText = null;
+
+        k.destroyAll();
+        k.camPos(k.width() / 2, k.height() / 2);
+        enemyBrowns.length = 0;
+        enemyPinks.length = 0;
+
+        k.add([
+          k.text("Reach the top!"),
+          k.pos(16, 16),
+          k.fixed(),
+          k.color(255, 255, 255),
+        ]);
+
+        playerFacing = 1;
+        lastShotAt = -Infinity;
+
+        player = k.add([
+          k.pos(80, 0),
+          k.rect(32, 32),
+          k.area(),
+          k.body(),
+          k.color(255, 180, 40),
+          "player",
+          { health: 1, maxHealth: 1 },
+        ]);
+
+        player.onUpdate(() => {
+          if (!isDead && player.pos.y > FALL_DEATH_Y) {
+            showDeathScreen();
+          }
+        });
+
+        const stompEnemy = (enemy, col, damage = 1) => {
+          if (isDead || !enemy.exists()) return;
+          const stomped = col?.isBottom();
+          if (stomped) {
+            if (enemy.is("enemyPink")) {
+              enemy.health -= damage;
+              if (enemy.health <= 0) {
+                enemy.destroy();
+              }
+            } else {
+              enemy.destroy();
+            }
+            player.jump(JUMP_FORCE * 0.6);
+          } else {
+            showDeathScreen();
+          }
+        };
+
+        player.onCollide("enemyBrown", (enemy, col) => stompEnemy(enemy, col));
+        player.onCollide("enemyPink", (enemy, col) =>
+          stompEnemy(enemy, col, 1)
+        );
+        player.onCollide("castle", () => {
+          if (stageCleared) return;
+          stageCleared = true;
+          stageClearText = k.add([
+            k.text("Stage Cleared!", { size: 48 }),
+            k.pos(k.width() / 2 - 180, k.height() / 2 - 24),
+            k.fixed(),
+            k.color(255, 255, 140),
+          ]);
+        });
+
+        platformLayout.forEach(({ x, y, w }) => makePlatform(x, y, w));
+        addCastle();
+
+        spawnEnemyBrown(200, PLAYER_PLATFORM.y + 88);
+        spawnEnemyPink();
+      };
+
+      startGame();
+
+      const createProjectile = (dir) => {
+        const projectile = k.add([
+          k.pos(player.pos.x + dir * 20, player.pos.y + 10),
+          k.rect(16, 4),
+          k.area(),
+          k.color(255, 230, 120),
+          "projectile",
+          { dir },
+        ]);
+
+        projectile.onUpdate(() => {
+          projectile.move(PROJECTILE_SPEED * projectile.dir, 0);
+
+          if (
+            projectile.pos.x < -32 ||
+            projectile.pos.x > WORLD_WIDTH + 32 ||
+            projectile.pos.y < -32 ||
+            projectile.pos.y > k.height() + 32
+          ) {
+            projectile.destroy();
+          }
+        });
+
+        projectile.onCollide("platform", () => {
+          projectile.destroy();
+        });
+
+        projectile.onCollide("enemyBrown", (enemy) => {
+          enemy.destroy();
+          projectile.destroy();
+        });
+
+        projectile.onCollide("enemyPink", (enemy) => {
+          enemy.health -= 1;
+          if (enemy.health <= 0) {
+            enemy.destroy();
+          }
+          projectile.destroy();
+        });
+      };
+
+      const tryShoot = () => {
+        if (!player || isDead) return;
+        const now = k.time();
+        if (now - lastShotAt < SHOOT_COOLDOWN) return;
+        lastShotAt = now;
+        createProjectile(playerFacing);
+      };
+
+      k.onKeyDown("left", () => {
+        if (!player || isDead) return;
+        player.move(-MOVE_SPEED, 0);
+        playerFacing = -1;
+      });
+      k.onKeyDown("a", () => {
+        if (!player || isDead) return;
+        player.move(-MOVE_SPEED, 0);
+        playerFacing = -1;
+      });
+
+      k.onKeyDown("right", () => {
+        if (!player || isDead) return;
+        player.move(MOVE_SPEED, 0);
+        playerFacing = 1;
+      });
+      k.onKeyDown("d", () => {
+        if (!player || isDead) return;
+        player.move(MOVE_SPEED, 0);
+        playerFacing = 1;
+      });
 
       const tryJump = () => {
+        if (!player || isDead) return;
         if (player.isGrounded()) {
           player.jump(JUMP_FORCE);
         }
@@ -107,6 +446,22 @@
       k.onKeyPress("space", tryJump);
       k.onKeyPress("up", tryJump);
       k.onKeyPress("w", tryJump);
+      k.onKeyPress("e", tryShoot);
+
+      k.onUpdate(() => {
+        if (!player) return;
+        const halfView = k.width() / 2;
+        const minX = halfView;
+        const maxX = Math.max(halfView, WORLD_WIDTH - halfView);
+        const camX = clamp(player.pos.x, minX, maxX);
+        k.camPos(camX, k.height() / 2);
+      });
+
+      k.onKeyPress("r", () => {
+        if (isDead) {
+          startGame();
+        }
+      });
     </script>
   </body>
 </html>
